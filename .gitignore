@@ -1,0 +1,25 @@
+# Компилированные классы
+*.class
+
+# Логи
+*.log
+
+# Файлы IDE
+.idea/
+*.iml
+*.iws
+*.ipr
+
+# Файлы сборки
+target/
+build/
+out/
+bin/
+
+# Системные файлы
+.DS_Store
+Thumbs.db
+
+# Файлы окружения
+.env
+.env.local

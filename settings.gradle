@@ -1,0 +1,5 @@
+rootProject.name = 'soa_project'
+
+include 'soa_service_a'
+include 'soa_service_b'
+include 'soa_service_b_ejb'

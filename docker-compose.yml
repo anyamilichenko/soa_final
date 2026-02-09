@@ -1,0 +1,186 @@
+version: "3.9"
+
+networks:
+  labnet:
+    driver: bridge
+
+services:
+  consul:
+    image: hashicorp/consul:1.19
+    container_name: consul
+    command: agent -dev -client=0.0.0.0 -ui
+    ports:
+      - "8500:8500"
+      - "8600:8600/udp"
+    networks: [labnet]
+    healthcheck:
+      test: ["CMD", "consul", "info"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+
+  haproxy:
+    image: haproxy:2.9-alpine
+    container_name: haproxy
+    depends_on:
+      consul:
+        condition: service_healthy
+      service-a-1:
+        condition: service_started
+      service-a-2:
+        condition: service_started
+    volumes:
+      - ./haproxy/haproxy.cfg:/usr/local/etc/haproxy/haproxy.cfg:ro
+    ports:
+      - "8080:8080"   # Service A
+      - "8081:8081"   # Service B Web
+      - "8404:8404"   # HAProxy stats
+    networks: [labnet]
+
+  postgres:
+    image: postgres:16
+    container_name: postgres
+    environment:
+      POSTGRES_DB: appdb
+      POSTGRES_USER: app
+      POSTGRES_PASSWORD: app
+    volumes:
+      - ./init.sql:/docker-entrypoint-initdb.d/init.sql
+    ports:
+      - "5432:5432"
+    networks: [labnet]
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U app -d appdb"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+
+  service-a-1:
+    build:
+      context: ./soa_service_a
+      dockerfile: Dockerfile
+    container_name: service-a-1
+    environment:
+      - SPRING_APPLICATION_NAME=service-a
+      - SERVER_PORT=8080
+      - SPRING_PROFILES_ACTIVE=docker
+      - SPRING_CLOUD_CONSUL_HOST=consul
+      - SPRING_CLOUD_CONSUL_PORT=8500
+      - SPRING_DATASOURCE_URL=jdbc:postgresql://postgres:5432/appdb
+      - SPRING_DATASOURCE_USERNAME=app
+      - SPRING_DATASOURCE_PASSWORD=app
+    networks: [labnet]
+    depends_on:
+      consul:
+        condition: service_healthy
+      postgres:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://localhost:8080/actuator/health"]
+      interval: 5s
+      timeout: 3s
+      retries: 30
+
+  service-a-2:
+    build:
+      context: ./soa_service_a
+      dockerfile: Dockerfile
+    container_name: service-a-2
+    environment:
+      - SPRING_APPLICATION_NAME=service-a
+      - SERVER_PORT=8082
+      - SPRING_PROFILES_ACTIVE=docker
+      - SPRING_CLOUD_CONSUL_HOST=consul
+      - SPRING_CLOUD_CONSUL_PORT=8500
+      - SPRING_DATASOURCE_URL=jdbc:postgresql://postgres:5432/appdb
+      - SPRING_DATASOURCE_USERNAME=app
+      - SPRING_DATASOURCE_PASSWORD=app
+    networks: [labnet]
+    depends_on:
+      consul:
+        condition: service_healthy
+      postgres:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://localhost:8082/actuator/health"]
+      interval: 5s
+      timeout: 3s
+      retries: 30
+
+  service-b-ejb-1:
+    build:
+      context: ./soa_service_b_ejb
+      dockerfile: Dockerfile
+    container_name: service-b-ejb-1
+    environment:
+      - EJB_POOL_MAX_SIZE=30
+      - SERVICE_A_URL=http://haproxy:8080
+    networks: [labnet]
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:9990/health"]
+      interval: 10s
+      timeout: 5s
+      retries: 30
+      start_period: 60s
+
+  service-b-ejb-2:
+    build:
+      context: ./soa_service_b_ejb
+      dockerfile: Dockerfile
+    container_name: service-b-ejb-2
+    environment:
+      - EJB_POOL_MAX_SIZE=30
+      - SERVICE_A_URL=http://haproxy:8080
+    networks: [labnet]
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:9990/health"]
+      interval: 10s
+      timeout: 5s
+      retries: 30
+      start_period: 60s
+
+  service-b-web-1:
+    build:
+      context: ./soa_service_b
+      dockerfile: Dockerfile
+    container_name: service-b-web-1
+    environment:
+      - EJB_SERVER_HOST=service-b-ejb-1
+      - EJB_SERVER_PORT=8080
+      - SERVICE_A_URL=http://haproxy:8080
+    networks: [labnet]
+    depends_on:
+      service-b-ejb-1:
+        condition: service_healthy
+      service-b-ejb-2:
+        condition: service_healthy
+      haproxy:
+        condition: service_started
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://localhost:8081/actuator/health"]
+      interval: 5s
+      timeout: 3s
+      retries: 30
+
+  service-b-web-2:
+    build:
+      context: ./soa_service_b
+      dockerfile: Dockerfile
+    container_name: service-b-web-2
+    environment:
+      - EJB_SERVER_HOST=service-b-ejb-2
+      - EJB_SERVER_PORT=8080
+      - SERVICE_A_URL=http://haproxy:8080
+    networks: [labnet]
+    depends_on:
+      service-b-ejb-1:
+        condition: service_healthy
+      service-b-ejb-2:
+        condition: service_healthy
+      haproxy:
+        condition: service_started
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://localhost:8081/actuator/health"]
+      interval: 5s
+      timeout: 3s
+      retries: 30

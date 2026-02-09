@@ -1,0 +1,29 @@
+plugins {
+    id 'java'
+}
+
+group = 'ru.itmo'
+description = 'soa_service_b_ejb'
+
+java {
+    toolchain {
+        languageVersion = JavaLanguageVersion.of(21)
+    }
+}
+
+repositories {
+    mavenCentral()
+}
+
+dependencies {
+    compileOnly 'jakarta.ejb:jakarta.ejb-api:4.0.1'
+    compileOnly 'jakarta.ws.rs:jakarta.ws.rs-api:3.1.0'
+    compileOnly 'com.fasterxml.jackson.core:jackson-databind:2.17.1'
+    compileOnly 'org.jboss.ejb3:jboss-ejb3-ext-api:2.3.0.Final'
+}
+
+// Создаем ejb-jar для Remote EJB
+jar {
+    archiveFileName = 'soa_service_b_ejb.jar'
+    enabled = true
+}
